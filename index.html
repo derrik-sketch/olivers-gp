@@ -84,6 +84,7 @@ td.n{text-align:right;font-variant-numeric:tabular-nums}
 #hspd{top:calc(max(10px,env(safe-area-inset-top)) + clamp(58px,9vw,76px));left:max(12px,env(safe-area-inset-left));font-size:24px}
 #hspd small{font-size:14px;color:var(--mute)}
 #mmap{position:absolute;top:max(10px,env(safe-area-inset-top));right:max(66px,calc(env(safe-area-inset-right) + 66px));width:120px;height:90px;background:rgba(8,10,20,.55);border-radius:12px}
+#bmute{position:absolute;top:calc(max(10px,env(safe-area-inset-top)) + 56px);right:max(12px,env(safe-area-inset-right));pointer-events:auto;width:48px;height:48px;padding:0;background:rgba(8,10,20,.62);font-size:22px}
 #bpause{position:absolute;top:max(10px,env(safe-area-inset-top));right:max(12px,env(safe-area-inset-right));pointer-events:auto;width:48px;height:48px;padding:0;background:rgba(8,10,20,.62)}
 #toast{position:absolute;left:50%;top:30%;transform:translateX(-50%);font:800 clamp(28px,6vw,60px) 'Barlow Condensed',sans-serif;text-shadow:0 3px 0 #000,0 0 20px rgba(0,0,0,.6);text-align:center;white-space:nowrap}
 #msg{position:absolute;left:50%;top:44%;transform:translateX(-50%);font:600 16px Barlow,sans-serif;background:rgba(8,10,20,.8);padding:8px 14px;border-radius:10px;max-width:90vw;text-align:center;display:none}
@@ -182,6 +183,7 @@ td.n{text-align:right;font-variant-numeric:tabular-nums}
  <div class="row" style="margin-top:10px"><button class="sm" id="sFlip">Flip tilt direction: off</button><button class="sm" id="sTiltTest">Test tilt</button><span class="mute" id="sTiltVal"></span></div>
  <label>Accelerator on touch screens</label><div class="row" id="sGas"></div>
  <label>Sound</label><div class="row" id="sSnd"></div>
+ <p class="mute">No sound on an iPhone? Check the volume buttons. The game also plays when the silent switch is on, but only after you tap a button.</p>
  <p class="mute">Keyboard: arrows or WASD to drive, Space to brake, P or Esc to pause.</p>
 </div></div></section>
 
@@ -190,6 +192,7 @@ td.n{text-align:right;font-variant-numeric:tabular-nums}
  <div class="hbox" id="hlap">Lap 1/3<small>0:00.0</small></div>
  <canvas id="mmap" width="240" height="180"></canvas>
  <button id="bpause" aria-label="Pause"><svg width="22" height="22" viewBox="0 0 22 22"><rect x="4" y="3" width="5" height="16" rx="1" fill="#fff"/><rect x="13" y="3" width="5" height="16" rx="1" fill="#fff"/></svg></button>
+ <button id="bmute" aria-label="Sound on or off"></button>
  <div class="hbox" id="hspd">0 <small>km/h</small></div>
  <div id="toast"></div><div id="msg"></div>
  <button class="tb" id="tL" aria-label="Steer left">◀</button><button class="tb" id="tR" aria-label="Steer right">▶</button>
@@ -526,8 +529,8 @@ function player(c,dt){
  else if(input.gas)c.speed+=a*dt*(1-.55*sp*sp);
  else c.speed-=MAX*.22*dt;
  if(Math.abs(c.x)>1){if(c.speed>MAX*.32)c.speed-=MAX*.9*dt;shake=Math.max(shake,.25*sp);
-  for(const p of s.sprites){const cx=p.off+Math.sign(p.off)*p.w/2;if(overlap(c.x,CARW,cx,p.w)){c.speed=Math.min(c.speed,MAX*.12);c.x+=(c.x>0?-1:1)*.15;shake=.6;beep(90,.12,'square',.08);break}}}
- for(const o of cars){if(o===c)continue;const d=rel(o,c);if(d>0&&d<SEG*1.1&&c.speed>o.speed&&overlap(c.x,CARW,o.x,CARW,.85)){c.speed=o.speed*.9;c.x+=(c.x>o.x?1:-1)*.06;o.speed+=MAX*.03;shake=.4;beep(120,.08,'square',.06);break}}
+  for(const p of s.sprites){const cx=p.off+Math.sign(p.off)*p.w/2;if(overlap(c.x,CARW,cx,p.w)){c.speed=Math.min(c.speed,MAX*.12);c.x+=(c.x>0?-1:1)*.15;shake=.6;sfx('crash');break}}}
+ for(const o of cars){if(o===c)continue;const d=rel(o,c);if(d>0&&d<SEG*1.1&&c.speed>o.speed&&overlap(c.x,CARW,o.x,CARW,.85)){c.speed=o.speed*.9;c.x+=(c.x>o.x?1:-1)*.06;o.speed+=MAX*.03;shake=.4;sfx('bump');break}}
  c.x=clamp(c.x,-2.4,2.4);c.speed=clamp(c.speed,0,top);
 }
 
@@ -537,13 +540,13 @@ function moveCar(c,dt){
  const lb=Math.floor(before/TR.len),la=Math.floor(c.dd/TR.len);
  if(la>lb&&c.dd>=0){const now=race.elapsed;if(la>=1){const lt=now-c.lapStart;if(c.laps>=0)c.best=Math.min(c.best,lt)}c.lapStart=now;c.laps=la;
   if(mode==='race'&&la>=race.laps&&!c.fin){c.fin=true;c.finT=now;if(c.isP)playerFinished()}
-  else if(c.isP&&mode==='race'&&la>0){toast(la===race.laps-1?'Final lap!':'Lap '+(la+1),1.4)}}
+  else if(c.isP&&mode==='race'&&la>0){sfx('lap');toast(la===race.laps-1?'Final lap!':'Lap '+(la+1),1.4)}}
 }
 function update(dt){
  if(!TR)return;
  const P=cars[0];
- if(mode==='race'&&race.state==='lights'){race.t+=dt;const n=Math.floor(race.t/.5);if(n!==race.ln&&n<=5){race.ln=n;if(n>=1)beep(440,.15,'sine',.12)}
-  if(race.t>=race.lightsOut){race.state='go';beep(880,.35,'sine',.14);toast('GO!',1);calibrate()}}
+ if(mode==='race'&&race.state==='lights'){race.t+=dt;const n=Math.floor(race.t/.5);if(n!==race.ln&&n<=5){race.ln=n;if(n>=1)sfx('light')}
+  if(race.t>=race.lightsOut){race.state='go';sfx('go');toast('GO!',1);calibrate()}}
  else if(race)race.elapsed+=dt;
  if(mode==='race'&&race.state==='go'&&!P.fin){readInput();player(P,dt)}
  else if(mode==='demo'||P.fin)ai(P,dt,P.fin&&mode==='race'?.7:1);
@@ -670,10 +673,49 @@ function setTouchUI(){
 }
 
 /* ---------- audio ---------- */
-let AC=null,eng=null;
-function audioOn(){if(!S.set.sound)return;try{if(!AC){AC=new(window.AudioContext||window.webkitAudioContext)();const o=AC.createOscillator(),o2=AC.createOscillator(),f=AC.createBiquadFilter(),g=AC.createGain();o.type='sawtooth';o2.type='square';f.type='lowpass';f.frequency.value=900;g.gain.value=0;o.connect(f);o2.connect(f);f.connect(g);g.connect(AC.destination);o.start();o2.start();eng={o,o2,g}}AC.resume()}catch(e){}}
-function engine(sp){if(!eng||!AC)return;const on=S.set.sound&&mode==='race'&&!paused;const f=55+sp*190+(Math.sin(performance.now()/90)*3);eng.o.frequency.setTargetAtTime(f,AC.currentTime,.05);eng.o2.frequency.setTargetAtTime(f*.5,AC.currentTime,.05);eng.g.gain.setTargetAtTime(on?.035+sp*.03:0,AC.currentTime,.08)}
-function beep(f,d,type='sine',v=.1){if(!AC||!S.set.sound)return;try{const o=AC.createOscillator(),g=AC.createGain();o.type=type;o.frequency.value=f;g.gain.value=v;g.gain.exponentialRampToValueAtTime(.001,AC.currentTime+d);o.connect(g);g.connect(AC.destination);o.start();o.stop(AC.currentTime+d)}catch(e){}}
+let AC=null,eng=null,master=null,noiseBuf=null,silentEl=null;
+function silentWav(){const n=800,b=new ArrayBuffer(44+n),v=new DataView(b);const w=(o,t)=>{for(let i=0;i<t.length;i++)v.setUint8(o+i,t.charCodeAt(i))};w(0,'RIFF');v.setUint32(4,36+n,true);w(8,'WAVE');w(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,8000,true);v.setUint32(28,8000,true);v.setUint16(32,1,true);v.setUint16(34,8,true);w(36,'data');v.setUint32(40,n,true);for(let i=0;i<n;i++)v.setUint8(44+i,128);return URL.createObjectURL(new Blob([b],{type:'audio/wav'}))}
+function audioOn(){
+ if(!S.set.sound)return;
+ try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch(e){}
+ try{if(!silentEl){silentEl=new Audio(silentWav());silentEl.loop=true;silentEl.volume=0.01}silentEl.play().catch(()=>{})}catch(e){}
+ try{
+  if(!AC){
+   AC=new(window.AudioContext||window.webkitAudioContext)();
+   master=AC.createGain();master.gain.value=.9;master.connect(AC.destination);
+   noiseBuf=AC.createBuffer(1,AC.sampleRate,AC.sampleRate);const nd=noiseBuf.getChannelData(0);for(let i=0;i<nd.length;i++)nd[i]=Math.random()*2-1;
+   const o=AC.createOscillator(),o2=AC.createOscillator(),o3=AC.createOscillator(),f=AC.createBiquadFilter(),g=AC.createGain();
+   o.type='sawtooth';o2.type='sawtooth';o3.type='square';o2.detune.value=12;f.type='lowpass';f.Q.value=3;f.frequency.value=1200;g.gain.value=0;
+   const g3=AC.createGain();g3.gain.value=.5;o3.connect(g3);g3.connect(f);o.connect(f);o2.connect(f);f.connect(g);g.connect(master);
+   const ns=AC.createBufferSource();ns.buffer=noiseBuf;ns.loop=true;const nf=AC.createBiquadFilter();nf.type='bandpass';nf.frequency.value=350;nf.Q.value=.8;const ng=AC.createGain();ng.gain.value=0;ns.connect(nf);nf.connect(ng);ng.connect(master);
+   o.start();o2.start();o3.start();ns.start();eng={o,o2,o3,f,g,ng};
+   const b=AC.createBufferSource();b.buffer=AC.createBuffer(1,1,22050);b.connect(AC.destination);b.start(0);
+  }
+  if(AC.state!=='running')AC.resume();
+ }catch(e){}
+}
+addEventListener('pointerdown',audioOn,true);addEventListener('keydown',audioOn,true);
+function engine(sp){
+ if(!eng||!AC)return;const t=AC.currentTime,P=cars[0];
+ const on=S.set.sound&&mode==='race'&&!paused&&race&&race.state!=='done'||(S.set.sound&&mode==='race'&&!paused&&race&&race.state==='done'&&race.endT<3);
+ const idle=race&&race.state==='lights'?(.12+.08*Math.max(0,Math.sin(performance.now()/180))):0;
+ const v=Math.max(sp,idle),f=80+v*340+Math.sin(performance.now()/70)*4;
+ eng.o.frequency.setTargetAtTime(f,t,.04);eng.o2.frequency.setTargetAtTime(f,t,.04);eng.o3.frequency.setTargetAtTime(f/2,t,.04);
+ eng.f.frequency.setTargetAtTime(700+v*2800,t,.05);
+ eng.g.gain.setTargetAtTime(on?.07+v*.08:0,t,.06);
+ eng.ng.gain.setTargetAtTime(on&&P&&Math.abs(P.x)>1&&sp>.05?.35*sp+.08:0,t,.05);
+}
+function beep(f,d,type='sine',v=.18){if(!AC||!S.set.sound)return;try{const o=AC.createOscillator(),g=AC.createGain();o.type=type;o.frequency.value=f;g.gain.setValueAtTime(v,AC.currentTime);g.gain.exponentialRampToValueAtTime(.001,AC.currentTime+d);o.connect(g);g.connect(master);o.start();o.stop(AC.currentTime+d+.02)}catch(e){}}
+function noise(d,freq,v,type='lowpass',attack=0){if(!AC||!S.set.sound)return;try{const s=AC.createBufferSource();s.buffer=noiseBuf;const f=AC.createBiquadFilter();f.type=type;f.frequency.value=freq;const g=AC.createGain(),t=AC.currentTime;g.gain.setValueAtTime(attack?0.001:v,t);if(attack)g.gain.exponentialRampToValueAtTime(v,t+attack);g.gain.exponentialRampToValueAtTime(.001,t+d);s.connect(f);f.connect(g);g.connect(master);s.start();s.stop(t+d+.05)}catch(e){}}
+function sfx(k){
+ if(k==='crash'){noise(.35,300,.9);beep(70,.25,'square',.25)}
+ else if(k==='bump'){noise(.15,600,.5);beep(140,.08,'square',.15)}
+ else if(k==='light')beep(520,.18,'square',.14);
+ else if(k==='go'){beep(1040,.5,'square',.16);noise(1.2,1800,.25,'bandpass',.1)}
+ else if(k==='lap'){beep(880,.12,'triangle',.25);setTimeout(()=>beep(1320,.2,'triangle',.25),120)}
+ else if(k==='finish'){noise(3,1500,.45,'bandpass',.4);[523,659,784,1047].forEach((f,i)=>setTimeout(()=>beep(f,.3,'triangle',.25),i*150))}
+ else if(k==='click')beep(660,.05,'triangle',.08);
+}
 
 /* ---------- screens ---------- */
 const SCR=['home','quick','champ','garage','builder','settings','pause','results'];
@@ -690,6 +732,8 @@ async function startRace(track,opts){
 }
 function togglePause(){if(mode!=='race')return;paused=!paused;show(paused?'pause':null)}
 $('#bpause').onclick=togglePause;
+function muteIcon(){$('#bmute').textContent=S.set.sound?'🔊':'🔇'}muteIcon();
+$('#bmute').onclick=()=>{S.set.sound=!S.set.sound;save();if(S.set.sound)audioOn();muteIcon()};
 $('#pRes').onclick=togglePause;
 $('#pCal').onclick=()=>{calibrate();msg('Tilt centred. Hold the phone the way you like to drive.',2.5)};
 $('#pRestart').onclick=()=>{paused=false;startRace(trackById(race.opts.trackId)||BUILTIN[0],race.opts)};
@@ -746,7 +790,7 @@ function renderChamp(){
 $('#mChamp').onclick=()=>{audioOn();renderChamp();show('champ')};
 
 /* race end */
-function playerFinished(){race.state='done';race.endT=0;const P=cars[0],pos=ranks().indexOf(P)+1;toast(pos===1?'You win!':'Finished P'+pos,3);beep(660,.2);setTimeout(()=>beep(990,.4),200)}
+function playerFinished(){race.state='done';race.endT=0;const P=cars[0],pos=ranks().indexOf(P)+1;toast(pos===1?'You win!':'Finished P'+pos,3);sfx('finish')}
 function showResults(){
  const P=cars[0],now=race.elapsed;
  const est=c=>{if(c.fin)return c.finT;const rem=race.laps*TR.len-c.dd;return now+rem/Math.max(c.speed,MAX*.5)};
@@ -843,7 +887,7 @@ function renderSet(){
  pills($('#sMode'),[['tilt','Tilt the phone'],['buttons','Touch buttons']],s.mode,v=>{s.mode=v;save();renderSet()});
  pills($('#sSens'),[[40,'Gentle'],[25,'Normal'],[15,'Twitchy']],s.sens,v=>{s.sens=+v;save();renderSet()});
  pills($('#sGas'),[['true','Automatic (just steer)'],['false','Gas button']],String(s.autoGas),v=>{s.autoGas=v==='true';save();renderSet()});
- pills($('#sSnd'),[['true','On'],['false','Off']],String(s.sound),v=>{s.sound=v==='true';save();if(s.sound)audioOn();renderSet()});
+ pills($('#sSnd'),[['true','On'],['false','Off']],String(s.sound),v=>{s.sound=v==='true';save();if(s.sound){audioOn();sfx('lap')}muteIcon();renderSet()});
  $('#sFlip').textContent='Flip tilt direction: '+(s.flip?'on':'off');
 }
 $('#sFlip').onclick=()=>{S.set.flip=!S.set.flip;save();renderSet()};
