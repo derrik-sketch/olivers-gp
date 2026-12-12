@@ -56,7 +56,7 @@ label{display:block;font-weight:600;color:var(--mute);font-size:14px;margin:10px
 .card{background:#171b2c;border:2px solid var(--line);border-radius:14px;padding:10px;text-align:left;font:600 15px Barlow,sans-serif;display:flex;flex-direction:column;gap:6px;min-height:0}
 .card svg{width:100%;height:84px;display:block}
 .card b{font:800 19px 'Barlow Condensed',sans-serif}
-.card.sel{border-color:var(--yel);background:#22263c}
+.card.sel{border-color:var(--yel);background:#22263c;color:#fff}
 /* table */
 table{width:100%;border-collapse:collapse;font-size:16px}
 th{text-align:left;color:var(--mute);font-weight:600;font-size:13px;padding:6px 8px;border-bottom:1px solid var(--line)}
@@ -109,6 +109,7 @@ td.n{text-align:right;font-variant-numeric:tabular-nums}
  <div class="menu">
   <button class="go" id="mChamp">Championship<span id="mChampSub">Race seven rivals for the trophy</span></button>
   <button id="mQuick">Quick race<span>Pick a track and go</span></button>
+  <button id="mMp">Multiplayer<span>Race friends on their own phones</span></button>
   <button id="mGarage">Garage<span>Design your car</span></button>
   <button id="mBuild">Track builder<span>Make your own circuits</span></button>
   <button id="mSet">Controls and settings<span id="mSetSub">Keyboard, buttons or tilt steering</span></button>
@@ -132,6 +133,11 @@ td.n{text-align:right;font-variant-numeric:tabular-nums}
 <section id="champ" class="scr ovl"><div class="wrap">
  <div class="top"><h2 id="cTitle">Championship</h2><button class="ghost" data-back>Back</button></div>
  <div id="cBody"></div>
+</div></section>
+
+<section id="mp" class="scr ovl"><div class="wrap" style="max-width:820px">
+ <div class="top"><h2>Multiplayer</h2><button class="ghost" id="mpBack">Back</button></div>
+ <div class="panel" id="mpBody"></div>
 </div></section>
 
 <section id="garage" class="scr ovl"><div class="wrap">
@@ -485,17 +491,19 @@ function makeCar(d,id,isP){return{id,d,img:carImage(d),name:d.name,team:d.team,i
 function setupRace(track,opts){
  TR=buildTrack(track);
  const diff=DIFFS[opts.diff??1];
- const me=makeCar(design(),'you',true);
+ const me=makeCar(design(),opts.mp?NET.me:'you',true);
  const dz=design();me.top=.94+dz.spd*.025;me.acc=.75+dz.acc*.1;me.grip=1.26-dz.grip*.1;
- const ais=RIVALS.map((r,i)=>{const c=makeCar(r,r.id,false);const rr2=rng(hash(r.id+track.name+(opts.round||0)));c.top=lerp(diff.lo,diff.hi,(i/6)*.6+rr2()*.4);c.acc=.9;c.grip=1;return c});
+ const others=opts.mp?opts.players.filter(h=>h.id!==NET.me).map(h=>{const c=makeCar(h.d,h.id,false);c.remote=c.human=true;return c}):[];
+ const ais=RIVALS.slice(0,7-others.length).map((r,i)=>{const c=makeCar(r,r.id,false);const rr2=rng(hash(r.id+track.name+(opts.round||0)));c.top=lerp(diff.lo,diff.hi,(i/6)*.6+rr2()*.4);c.acc=.9;c.grip=1;if(opts.mp&&!NET.host)c.remote=true;return c});
+ const pool=[me,...others,...ais];
  let order=opts.grid||null;
  let list;
- if(order){list=order.map(id=>id==='you'?me:ais.find(a=>a.id===id)).filter(Boolean)}
+ if(order){list=order.map(id=>id==='you'?me:pool.find(a=>a.id===id)).filter(Boolean);for(const c of pool)if(!list.includes(c))list.push(c)}
  else{list=ais.slice();list.splice(Math.min(4,list.length),0,me)}
  list.forEach((c,k)=>{c.dd=-(3+k*3)*SEG;c.x=k%2?.45:-.45;c.tx=c.x});
- cars=[me,...ais];
+ cars=pool;
  for(const c of cars){c.z=mod(START*SEG+c.dd,TR.len);c.seg=null;placeCar(c)}
- race={state:'lights',t:0,laps:opts.laps||3,elapsed:0,diff,opts,lightsOut:2.6+Math.random()*.8,endT:0,lapT:0};
+ race={state:'lights',t:0,laps:opts.laps||3,elapsed:0,diff,opts,lightsOut:opts.lightsOut||2.6+Math.random()*.8,endT:0,lapT:0};
  camZ=mod(me.z-PLAYERZ,TR.len);
  drawMiniBase();
 }
@@ -543,7 +551,7 @@ function moveCar(c,dt){
  const before=c.dd;c.dd+=c.speed*dt;c.z=mod(START*SEG+c.dd,TR.len);placeCar(c);
  const lb=Math.floor(before/TR.len),la=Math.floor(c.dd/TR.len);
  if(la>lb&&c.dd>=0){const now=race.elapsed;if(la>=1){const lt=now-c.lapStart;if(c.laps>=0)c.best=Math.min(c.best,lt)}c.lapStart=now;c.laps=la;
-  if(mode==='race'&&la>=race.laps&&!c.fin){c.fin=true;c.finT=now;if(c.isP)playerFinished()}
+  if(mode==='race'&&la>=race.laps&&!c.fin&&!c.remote){c.fin=true;c.finT=now;if(c.isP)playerFinished()}
   else if(c.isP&&mode==='race'&&la>0){sfx('lap');toast(la===race.laps-1?'Final lap!':'Lap '+(la+1),1.4)}}
 }
 function update(dt){
@@ -555,8 +563,8 @@ function update(dt){
  if(mode==='race'&&race.state==='go'&&!P.fin){readInput();player(P,dt)}
  else if(mode==='demo'||P.fin)ai(P,dt,P.fin&&mode==='race'?.7:1);
  const go=mode==='demo'||race.state!=='lights';
- for(let i=1;i<cars.length;i++){const c=cars[i];if(go)ai(c,dt,c.fin?.75:1)}
- if(go)for(const c of cars)moveCar(c,dt);
+ for(let i=1;i<cars.length;i++){const c=cars[i];if(go&&!c.remote)ai(c,dt,c.fin?.75:1)}
+ if(go)for(const c of cars){if(c.remote)netFollow(c,dt);moveCar(c,dt)}
  const s=segAt(P.z),sp=P.speed/MAX;
  bg1+=dt*.0006*s.curve*sp*60;bg2+=dt*.0012*s.curve*sp*60;
  camZ=mod(P.z-PLAYERZ,TR.len);
@@ -707,6 +715,95 @@ function musicTick(){
 }
 setInterval(musicTick,50);
 
+/* ---------- multiplayer (PeerJS, peer-to-peer) ---------- */
+const NET={peer:null,host:false,conns:[],conn:null,code:'',players:[],me:'h0',next:1,last:0,status:'',track:'b0',laps:3,diff:1,racing:false};
+const CODECH='ABCDEFGHJKLMNPQRSTUVWXYZ';
+function loadPeer(){if(window.Peer)return Promise.resolve();const tryLoad=src=>new Promise((res,rej)=>{const sc=document.createElement('script');sc.src=src;sc.onload=res;sc.onerror=rej;document.head.appendChild(sc)});return tryLoad('peerjs.min.js').catch(()=>tryLoad('https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js'))}
+function mpStatus(t){NET.status=t;const el=$('#mpStatus');if(el)el.textContent=t}
+function mpReset(){try{NET.peer&&NET.peer.destroy()}catch(e){}Object.assign(NET,{peer:null,host:false,conns:[],conn:null,code:'',players:[],me:'h0',next:1,racing:false})}
+function mpSendAll(m,except){for(const c of NET.conns)if(c!==except&&c.open)try{c.send(m)}catch(e){}}
+function mpLobby(){mpSendAll({t:'lobby',players:NET.players,track:(trackById(NET.track)||BUILTIN[0]).name,laps:NET.laps});renderMp()}
+async function mpHost(){
+ mpStatus('Setting up your race room…');renderMp();
+ try{await loadPeer()}catch(e){mpStatus('Could not load the multiplayer engine. Check the internet connection.');return}
+ const code=Array.from({length:4},()=>CODECH[Math.floor(Math.random()*CODECH.length)]).join('');
+ const peer=new Peer('olivergp-mp-'+code,{debug:0});NET.peer=peer;
+ peer.on('open',()=>{NET.host=true;NET.code=code;NET.me='h0';NET.players=[{id:'h0',d:design()}];mpStatus('Room open. Friends tap Multiplayer, then Join, and type the code.');renderMp()});
+ peer.on('error',e=>{if(e.type==='unavailable-id'){peer.destroy();mpHost()}else mpStatus('Connection problem ('+e.type+'). Try again.')});
+ peer.on('connection',conn=>{
+  conn.on('open',()=>{if(NET.players.length>=4||NET.racing){conn.send({t:'full',racing:NET.racing});setTimeout(()=>conn.close(),800);return}NET.conns.push(conn)});
+  conn.on('data',m=>{
+   if(!m||typeof m!=='object')return;
+   if(m.t==='hello'&&!conn.pid){if(NET.players.length>=4){conn.send({t:'full'});return}conn.pid='h'+(NET.next++);NET.players.push({id:conn.pid,d:cleanDesign(m.d)});conn.send({t:'welcome',id:conn.pid});mpLobby()}
+   else if(m.t==='me'&&conn.pid)netState(conn.pid,m.s);
+  });
+  conn.on('close',()=>{NET.conns=NET.conns.filter(c=>c!==conn);const pl=NET.players.find(p=>p.id===conn.pid);NET.players=NET.players.filter(p=>p.id!==conn.pid);if(pl){if(mode==='race')msg((pl.d.name||'A player')+' left the race',3);mpLobby()}});
+ });
+}
+function cleanDesign(d){const x={...defDesign(),...(d&&typeof d==='object'?d:{})};const col=v=>/^#[0-9a-f]{6}$/i.test(v)?v:'#888888';for(const k of ['body','accent','wing','helmet','tyre'])x[k]=col(x[k]);x.name=String(x.name||'Player').slice(0,16);x.team=String(x.team||'').slice(0,18);x.num=clamp(parseInt(x.num)||1,1,99);if(!PATTERNS.some(p=>p[0]===x.pattern))x.pattern='plain';if(!WINGS.some(p=>p[0]===x.wingStyle))x.wingStyle='classic';return x}
+async function mpJoin(code){
+ code=String(code||'').toUpperCase().replace(/[^A-Z]/g,'').slice(0,4);if(code.length!==4){mpStatus('The code has 4 letters.');return}
+ mpStatus('Connecting to '+code+'…');
+ try{await loadPeer()}catch(e){mpStatus('Could not load the multiplayer engine. Check the internet connection.');return}
+ const peer=new Peer({debug:0});NET.peer=peer;
+ peer.on('error',e=>{mpStatus(e.type==='peer-unavailable'?'No race room with code '+code+'. Check the code with the host.':'Connection problem ('+e.type+'). Try again.')});
+ peer.on('open',()=>{
+  const conn=peer.connect('olivergp-mp-'+code,{serialization:'json'});NET.conn=conn;
+  const to=setTimeout(()=>{if(!NET.code)mpStatus('Could not reach the host. Phones on the same Wi-Fi connect most reliably.')},12000);
+  conn.on('open',()=>{conn.send({t:'hello',d:design()})});
+  conn.on('data',m=>{
+   if(!m||typeof m!=='object')return;
+   if(m.t==='welcome'){clearTimeout(to);NET.me=m.id;NET.code=code;mpStatus('Connected! Waiting for the host to start the race.');renderMp()}
+   else if(m.t==='full'){clearTimeout(to);mpStatus(m.racing?'That race has already started. Wait for it to finish and try again.':'That room is full (4 players max).')}
+   else if(m.t==='lobby'){NET.players=(m.players||[]).map(p=>({id:String(p.id),d:cleanDesign(p.d)}));NET.lobbyTrack=String(m.track||'');NET.lobbyLaps=m.laps|0;renderMp()}
+   else if(m.t==='start'){const t=m.track;if(!t||!Array.isArray(t.pieces))return;const tr={id:'mp',name:String(t.name).slice(0,22),theme:t.theme in THEMES?t.theme:'grass',pieces:t.pieces.filter(p=>Array.isArray(p)&&PIECES[p[0]]).map(p=>[p[0],clamp(p[1]|0,1,3)]).slice(0,40)};
+    NET.players=(m.players||[]).map(p=>({id:String(p.id),d:cleanDesign(p.d)}));
+    startRace(tr,{laps:clamp(m.laps|0,1,10),diff:clamp(m.diff|0,0,2),grid:(m.grid||[]).map(String),lightsOut:+m.lightsOut||3,mp:true,players:NET.players,kind:'mp',trackId:'mp'})}
+   else if(m.t==='snap'){for(const e of m.c||[])if(e[0]!==NET.me)netState(e[0],e.slice(1))}
+  });
+  conn.on('close',()=>{NET.code='';mpStatus('The host left the room.');if(mode==='race')msg('The host left. The other cars will keep driving on their own.',4);renderMp()});
+ });
+}
+function mpStart(){
+ if(!NET.host)return;
+ const t=trackById(NET.track)||BUILTIN[0];
+ const humans=NET.players.map(p=>p.id),ais=RIVALS.slice(0,8-humans.length).map(r=>r.id);
+ const grid=ais.slice();grid.splice(Math.min(3,grid.length),0,...humans.sort(()=>Math.random()-.5));
+ const lo=2.6+Math.random()*.8;
+ const m={t:'start',track:{name:t.name,theme:t.theme,pieces:t.pieces},laps:NET.laps,diff:NET.diff,grid,players:NET.players,lightsOut:lo};
+ mpSendAll(m);NET.racing=true;
+ startRace(t,{laps:NET.laps,diff:NET.diff,grid,lightsOut:lo,mp:true,players:NET.players,kind:'mp',trackId:t.id});
+}
+function netState(id,s){if(!cars.length||!Array.isArray(s))return;const c=cars.find(x=>x.id===id&&x.remote);if(!c)return;c.tg={dd:+s[0]||0,x:clamp(+s[1]||0,-3,3),speed:clamp(+s[2]||0,0,MAX*1.2),at:performance.now()/1000};if(s[3]&&!c.fin){c.fin=true;c.finT=+s[4]||race.elapsed}}
+function netFollow(c,dt){const g=c.tg;if(!g)return;const pred=g.dd+g.speed*Math.min(1,performance.now()/1000-g.at);const d=pred-c.dd;if(Math.abs(d)>SEG*40)c.dd=pred;else c.dd+=d*Math.min(1,dt*5);c.x+=(g.x-c.x)*Math.min(1,dt*8);c.speed=g.speed}
+function netTick(){
+ if(!race||!race.opts.mp||mode!=='race'||!NET.peer)return;
+ const now=performance.now();if(now-NET.last<66)return;NET.last=now;
+ const st=c=>[Math.round(c.dd),+c.x.toFixed(3),Math.round(c.speed),c.fin?1:0,+c.finT.toFixed(2)];
+ if(NET.host)mpSendAll({t:'snap',c:cars.map(c=>[c.id,...st(c)])});
+ else if(NET.conn&&NET.conn.open)try{NET.conn.send({t:'me',s:st(cars[0])})}catch(e){}
+}
+function renderMp(){
+ const el=$('#mpBody');if(!el)return;
+ const note=framed?'<p class="mute">Multiplayer needs the version on your own website (for example your GitHub Pages link). Inside the Claude app the connection is blocked.</p>':'';
+ const plist=()=>`<h3>Drivers (${NET.players.length}/4)</h3><div class="row">${NET.players.map(p=>`<span class="chip" style="padding:6px 12px"><span class="dot" style="background:${esc(p.d.body)}"></span>${esc(p.d.name)}${p.id===NET.me?' (you)':''}</span>`).join('')}</div><p class="mute">Computer drivers fill the other ${8-NET.players.length} places.</p>`;
+ if(!NET.peer){
+  el.innerHTML=`${note}<p>Race up to 3 friends, each on their own phone or computer. One person hosts and gets a 4-letter code. Everyone else joins with it.</p><div class="row"><button class="go" id="mpH">Host a race</button></div><h3>Join a friend</h3><div class="row"><input type="text" id="mpCode" maxlength="4" placeholder="Code" style="width:140px;text-transform:uppercase;font:800 24px 'Barlow Condensed',sans-serif;letter-spacing:.15em"><button id="mpJ">Join</button></div><p class="mute" id="mpStatus">${esc(NET.status)}</p>`;
+  $('#mpH').onclick=mpHost;$('#mpJ').onclick=()=>mpJoin($('#mpCode').value);$('#mpCode').onkeydown=e=>{if(e.key==='Enter')mpJoin(e.target.value)};return;
+ }
+ if(NET.host&&NET.code){
+  el.innerHTML=`<p class="mute" style="margin:0">Your room code</p><div class="big" style="font-size:64px;letter-spacing:.12em;color:var(--yel)">${esc(NET.code)}</div>${plist()}<h3>Track</h3><div class="cards" id="mpTracks"></div><div class="grid2"><div><label>Laps</label><div class="row" id="mpLaps"></div></div><div><label>Computer drivers</label><div class="row" id="mpDiff"></div></div></div><div class="row" style="margin-top:14px"><button class="go" id="mpGo">Start race</button><button class="ghost" id="mpLeave">Close room</button></div><p class="mute" id="mpStatus">${esc(NET.status)}</p>`;
+  trackCards(NET.track,$('#mpTracks'),id=>{NET.track=id;mpLobby()});
+  pills($('#mpLaps'),[[1,'1'],[2,'2'],[3,'3'],[5,'5']],NET.laps,v=>{NET.laps=+v;mpLobby()});
+  pills($('#mpDiff'),DIFFS.map((d,i)=>[i,d.n]),NET.diff,v=>{NET.diff=+v;renderMp()});
+  $('#mpGo').onclick=mpStart;$('#mpLeave').onclick=()=>{mpReset();NET.status='';renderMp()};NET.racing=false;return;
+ }
+ el.innerHTML=`${note}${NET.code?`<p class="mute" style="margin:0">Room</p><div class="big" style="letter-spacing:.12em;color:var(--yel)">${esc(NET.code)}</div>${plist()}${NET.lobbyTrack?`<p>Next race: <b>${esc(NET.lobbyTrack)}</b>, ${NET.lobbyLaps} laps</p>`:''}`:''}<p class="mute" id="mpStatus">${esc(NET.status)}</p><div class="row"><button class="ghost" id="mpLeave">Leave</button></div>`;
+ $('#mpLeave').onclick=()=>{mpReset();NET.status='';renderMp()};
+}
+$('#mMp').onclick=()=>{audioOn();renderMp();show('mp')};
+$('#mpBack').onclick=()=>{show('home');refreshHome()};
+
 /* ---------- fullscreen ---------- */
 const isIOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 const standalone=navigator.standalone||matchMedia('(display-mode: standalone),(display-mode: fullscreen)').matches;
@@ -765,7 +862,7 @@ function sfx(k){
 }
 
 /* ---------- screens ---------- */
-const SCR=['home','quick','champ','garage','builder','settings','pause','results'];
+const SCR=['mp','home','quick','champ','garage','builder','settings','pause','results'];
 function show(id){for(const s of SCR)$('#'+s).classList.toggle('on',s===id);$('#hud').classList.toggle('on',mode==='race');setTouchUI()}
 let paused=false;
 function startDemo(){mode='demo';MUS.want=true;paused=false;const id=S.champ?S.champ.tracks[S.champ.round]:'b0';setupRace(trackById(id)||BUILTIN[0],{laps:99,diff:1});for(const c of cars)c.speed=MAX*.7;cars[0].top=.93;show('home');refreshHome()}
@@ -777,14 +874,14 @@ async function startRace(track,opts){
  if(usingTouch&&S.set.mode==='tilt'){const ok=await enableTilt();tilt.on=ok;if(!ok)msg('Tilt steering is not available here, so the steering buttons are on. You can still race!',5)}
  setTouchUI();
 }
-function togglePause(){if(mode!=='race')return;paused=!paused;show(paused?'pause':null)}
+function togglePause(){if(mode!=='race')return;paused=!paused;$('#pRestart').style.display=race.opts.mp?'none':'';show(paused?'pause':null)}
 $('#bpause').onclick=togglePause;
 function muteIcon(){$('#bmute').textContent=$('#hmute').textContent=S.set.sound?'🔊':'🔇'}muteIcon();
 $('#bmute').onclick=$('#hmute').onclick=()=>{S.set.sound=!S.set.sound;save();if(S.set.sound)audioOn();muteIcon()};
 $('#pRes').onclick=togglePause;
 $('#pCal').onclick=()=>{calibrate();msg('Tilt centred. Hold the phone the way you like to drive.',2.5)};
 $('#pRestart').onclick=()=>{paused=false;startRace(trackById(race.opts.trackId)||BUILTIN[0],race.opts)};
-$('#pQuit').onclick=()=>{paused=false;startDemo()};
+$('#pQuit').onclick=()=>{paused=false;const mp=race&&race.opts.mp;startDemo();if(mp){renderMp();show('mp')}};
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&mode==='race'&&!paused&&race.state!=='done')togglePause()});
 document.querySelectorAll('[data-back]').forEach(b=>b.onclick=()=>{show('home');refreshHome()});
 
@@ -851,7 +948,8 @@ function showResults(){
  $('#rSub').textContent=TR.name+' · '+race.laps+(race.laps>1?' laps':' lap')+(isFinite(P.best)?' · your best lap '+fmt(P.best):'');
  $('#rTable').innerHTML=`<div class="scroll"><table><thead><tr><th>Pos</th><th>Driver</th><th>Team</th><th class="n">Time</th>${champ?'<th class="n">Points</th>':''}</tr></thead><tbody>${rows.map(r=>`<tr class="${r.c.isP?'me':''}"><td>${r.i+1}</td><td><span class="dot" style="background:${esc(r.c.d.body)}"></span>${esc(r.c.isP?(design().name||'You'):r.c.name)}</td><td>${esc(r.c.isP?design().team:r.c.team)}</td><td class="n">${r.i===0?fmt(r.t):'+'+(r.t-win).toFixed(1)+'s'}</td>${champ?`<td class="n">+${r.pts}</td>`:''}</tr>`).join('')}</tbody></table></div>`;
  const b=$('#rBtns');
- if(champ){b.innerHTML='<button class="go" id="rNext">See standings</button>';$('#rNext').onclick=()=>{startDemo();renderChamp();show('champ')}}
+ if(race.opts.mp){b.innerHTML='<button class="go" id="rLobby">Back to lobby</button>';$('#rLobby').onclick=()=>{startDemo();renderMp();show('mp')}}
+ else if(champ){b.innerHTML='<button class="go" id="rNext">See standings</button>';$('#rNext').onclick=()=>{startDemo();renderChamp();show('champ')}}
  else{b.innerHTML='<button class="go" id="rAgain">Race again</button><button class="ghost" id="rMenu">Menu</button>';$('#rAgain').onclick=()=>startRace(trackById(race.opts.trackId)||BUILTIN[0],race.opts);$('#rMenu').onclick=()=>{if(race.opts.kind==='test'){startDemo();renderBuilder();show('builder')}else startDemo()}}
  show('results');
 }
@@ -944,8 +1042,8 @@ $('#mSet').onclick=()=>{audioOn();renderSet();show('settings')};
 /* ---------- loop ---------- */
 function frame(now){
  let dt=Math.min(.05,(now-lastT)/1000);lastT=now;
- if(!paused){const st=1/120;while(dt>0){const d=Math.min(st,dt);update(d);dt-=d}}
- render();if(mode==='race'&&TR)hud();
+ if(!paused||(race&&race.opts.mp&&mode==='race')){const st=1/120;while(dt>0){const d=Math.min(st,dt);update(d);dt-=d}}
+ render();if(mode==='race'&&TR)hud();netTick();
  requestAnimationFrame(frame);
 }
 makeSprites();
