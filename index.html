@@ -494,7 +494,7 @@ function setupRace(track,opts){
  const me=makeCar(design(),opts.mp?NET.me:'you',true);
  const dz=design();me.top=.94+dz.spd*.025;me.acc=.75+dz.acc*.1;me.grip=1.26-dz.grip*.1;
  const others=opts.mp?opts.players.filter(h=>h.id!==NET.me).map(h=>{const c=makeCar(h.d,h.id,false);c.remote=c.human=true;return c}):[];
- const ais=RIVALS.slice(0,7-others.length).map((r,i)=>{const c=makeCar(r,r.id,false);const rr2=rng(hash(r.id+track.name+(opts.round||0)));c.top=lerp(diff.lo,diff.hi,(i/6)*.6+rr2()*.4);c.acc=.9;c.grip=1;if(opts.mp&&!NET.host)c.remote=true;return c});
+ const ais=RIVALS.slice(0,opts.mp?clamp(opts.bots??(7-others.length),0,7-others.length):7).map((r,i)=>{const c=makeCar(r,r.id,false);const rr2=rng(hash(r.id+track.name+(opts.round||0)));c.top=lerp(diff.lo,diff.hi,(i/6)*.6+rr2()*.4);c.acc=.9;c.grip=1;if(opts.mp&&!NET.host)c.remote=true;return c});
  const pool=[me,...others,...ais];
  let order=opts.grid||null;
  let list;
@@ -610,13 +610,15 @@ function render(){
   if(s.p1.camera.z<=CAMD||s.p2.screen.y>=s.p1.screen.y||s.p2.screen.y>=maxy)continue;
   drawSeg(s,T);maxy=s.p1.screen.y;
  }
+ const tags=[];
  for(let n=DRAW-1;n>0;n--){
   const s=segs[(base.i+n)%N];
   if(s.p1.camera.z<=CAMD)continue;
   for(const p of s.sprites){const im=SPR[p.k].img,sc=s.p1.screen.scale,hw=s.p1.screen.w;const dw=p.w*hw;const xx=s.p1.screen.x+hw*p.off+Math.sign(p.off)*dw/2;sprite(im,xx,s.p1.screen.y,dw,s.clip)}
-  for(const c of s.cars){if(c===P)continue;const pc=mod(c.z,SEG)/SEG;const scale=lerp(s.p1.screen.scale,s.p2.screen.scale,pc);const hw=scale*ROADW*W/2;const xx=lerp(s.p1.screen.x,s.p2.screen.x,pc)+hw*c.x;const yy=lerp(s.p1.screen.y,s.p2.screen.y,pc);sprite(c.img,xx,yy,CARW*hw*.82,s.clip)}
+  for(const c of s.cars){if(c===P)continue;const pc=mod(c.z,SEG)/SEG;const scale=lerp(s.p1.screen.scale,s.p2.screen.scale,pc);const hw=scale*ROADW*W/2;const xx=lerp(s.p1.screen.x,s.p2.screen.x,pc)+hw*c.x;const yy=lerp(s.p1.screen.y,s.p2.screen.y,pc);const dw=CARW*hw*.82;sprite(c.img,xx,yy,dw,s.clip);if(c.human&&mode==='race')tags.push([c,xx,yy-dw*150/240,n])}
  }
  // player car
+ drawTags(tags);
  const sc=CAMD/PLAYERZ,hw=sc*ROADW*W/2,cyp=lerp(ps.p1.camera.y,ps.p2.camera.y,pp);
  const yy=H/2-sc*cyp*H/2,dw=CARW*hw*.82,dh=dw*P.img.height/P.img.width;
  const bounce=(Math.random()-.5)*(P.speed/MAX)*2*DPR*(Math.abs(P.x)>1?3:1);
@@ -625,6 +627,20 @@ function render(){
  if(Math.abs(P.x)>1&&P.speed>MAX*.1){ctx.fillStyle=TR.theme==='snow'?'rgba(255,255,255,.7)':'rgba(150,110,70,.55)';for(let i=0;i<6;i++){ctx.beginPath();ctx.arc(W/2+(Math.random()-.5)*dw*1.1,yy-Math.random()*dh*.3,(6+Math.random()*14)*DPR,0,7);ctx.fill()}}
  ctx.restore();
  if(mode==='race'&&race.state==='lights')drawLights();
+}
+function drawTags(tags){
+ for(const[c,x,y,n]of tags){
+  if(y<-50||x<-200||x>W+200)continue;
+  const near=1-n/DRAW,fs=Math.round((11+near*9)*DPR);
+  const ty=y-8*DPR,name=String(c.name||'Player');
+  ctx.font='800 '+fs+'px "Barlow Condensed",sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+  const tw=ctx.measureText(name).width+fs*1.1,th=fs*1.5;
+  ctx.globalAlpha=.92;ctx.fillStyle=c.d.body;rr(ctx,x-tw/2,ty-th-fs*.5,tw,th,th/3);
+  ctx.beginPath();ctx.moveTo(x-fs*.45,ty-fs*.5);ctx.lineTo(x+fs*.45,ty-fs*.5);ctx.lineTo(x,ty+fs*.15);ctx.fill();
+  ctx.globalAlpha=1;ctx.lineWidth=Math.max(1,DPR*1.5);ctx.strokeStyle='#fff';ctx.beginPath();ctx.roundRect?ctx.roundRect(x-tw/2,ty-th-fs*.5,tw,th,th/3):ctx.rect(x-tw/2,ty-th-fs*.5,tw,th);ctx.stroke();
+  const lum=parseInt(c.d.body.slice(1),16),dark=((lum>>16)*.3+((lum>>8)&255)*.59+(lum&255)*.11)>150;
+  ctx.fillStyle=dark?'#111':'#fff';ctx.fillText(name,x,ty-th/2-fs*.5);
+ }
 }
 function drawLights(){
  const n=Math.min(5,Math.floor(race.t/.5)),r=Math.min(W,H)*.035,gap=r*2.6,x0=W/2-gap*2,y=H*.2;
@@ -716,13 +732,13 @@ function musicTick(){
 setInterval(musicTick,50);
 
 /* ---------- multiplayer (PeerJS, peer-to-peer) ---------- */
-const NET={peer:null,host:false,conns:[],conn:null,code:'',players:[],me:'h0',next:1,last:0,status:'',track:'b0',laps:3,diff:1,racing:false};
+const NET={bots:7,peer:null,host:false,conns:[],conn:null,code:'',players:[],me:'h0',next:1,last:0,status:'',track:'b0',laps:3,diff:1,racing:false};
 const CODECH='ABCDEFGHJKLMNPQRSTUVWXYZ';
 function loadPeer(){if(window.Peer)return Promise.resolve();const tryLoad=src=>new Promise((res,rej)=>{const sc=document.createElement('script');sc.src=src;sc.onload=res;sc.onerror=rej;document.head.appendChild(sc)});return tryLoad('peerjs.min.js').catch(()=>tryLoad('https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js'))}
 function mpStatus(t){NET.status=t;const el=$('#mpStatus');if(el)el.textContent=t}
 function mpReset(){try{NET.peer&&NET.peer.destroy()}catch(e){}Object.assign(NET,{peer:null,host:false,conns:[],conn:null,code:'',players:[],me:'h0',next:1,racing:false})}
 function mpSendAll(m,except){for(const c of NET.conns)if(c!==except&&c.open)try{c.send(m)}catch(e){}}
-function mpLobby(){mpSendAll({t:'lobby',players:NET.players,track:(trackById(NET.track)||BUILTIN[0]).name,laps:NET.laps});renderMp()}
+function mpLobby(){mpSendAll({t:'lobby',bots:clamp(NET.bots,0,8-NET.players.length),players:NET.players,track:(trackById(NET.track)||BUILTIN[0]).name,laps:NET.laps});renderMp()}
 async function mpHost(){
  mpStatus('Setting up your race room…');renderMp();
  try{await loadPeer()}catch(e){mpStatus('Could not load the multiplayer engine. Check the internet connection.');return}
@@ -755,10 +771,10 @@ async function mpJoin(code){
    if(!m||typeof m!=='object')return;
    if(m.t==='welcome'){clearTimeout(to);NET.me=m.id;NET.code=code;mpStatus('Connected! Waiting for the host to start the race.');renderMp()}
    else if(m.t==='full'){clearTimeout(to);mpStatus(m.racing?'That race has already started. Wait for it to finish and try again.':'That room is full (4 players max).')}
-   else if(m.t==='lobby'){NET.players=(m.players||[]).map(p=>({id:String(p.id),d:cleanDesign(p.d)}));NET.lobbyTrack=String(m.track||'');NET.lobbyLaps=m.laps|0;renderMp()}
+   else if(m.t==='lobby'){NET.players=(m.players||[]).map(p=>({id:String(p.id),d:cleanDesign(p.d)}));NET.lobbyTrack=String(m.track||'');NET.lobbyLaps=m.laps|0;NET.lobbyBots=clamp(m.bots|0,0,7);renderMp()}
    else if(m.t==='start'){const t=m.track;if(!t||!Array.isArray(t.pieces))return;const tr={id:'mp',name:String(t.name).slice(0,22),theme:t.theme in THEMES?t.theme:'grass',pieces:t.pieces.filter(p=>Array.isArray(p)&&PIECES[p[0]]).map(p=>[p[0],clamp(p[1]|0,1,3)]).slice(0,40)};
     NET.players=(m.players||[]).map(p=>({id:String(p.id),d:cleanDesign(p.d)}));
-    startRace(tr,{laps:clamp(m.laps|0,1,10),diff:clamp(m.diff|0,0,2),grid:(m.grid||[]).map(String),lightsOut:+m.lightsOut||3,mp:true,players:NET.players,kind:'mp',trackId:'mp'})}
+    startRace(tr,{laps:clamp(m.laps|0,1,10),diff:clamp(m.diff|0,0,2),bots:clamp(m.bots??7,0,7),grid:(m.grid||[]).map(String),lightsOut:+m.lightsOut||3,mp:true,players:NET.players,kind:'mp',trackId:'mp'})}
    else if(m.t==='snap'){for(const e of m.c||[])if(e[0]!==NET.me)netState(e[0],e.slice(1))}
   });
   conn.on('close',()=>{NET.code='';mpStatus('The host left the room.');if(mode==='race')msg('The host left. The other cars will keep driving on their own.',4);renderMp()});
@@ -767,12 +783,12 @@ async function mpJoin(code){
 function mpStart(){
  if(!NET.host)return;
  const t=trackById(NET.track)||BUILTIN[0];
- const humans=NET.players.map(p=>p.id),ais=RIVALS.slice(0,8-humans.length).map(r=>r.id);
+ const humans=NET.players.map(p=>p.id),nb=clamp(NET.bots,0,8-humans.length),ais=RIVALS.slice(0,nb).map(r=>r.id);
  const grid=ais.slice();grid.splice(Math.min(3,grid.length),0,...humans.sort(()=>Math.random()-.5));
  const lo=2.6+Math.random()*.8;
- const m={t:'start',track:{name:t.name,theme:t.theme,pieces:t.pieces},laps:NET.laps,diff:NET.diff,grid,players:NET.players,lightsOut:lo};
+ const m={t:'start',track:{name:t.name,theme:t.theme,pieces:t.pieces},laps:NET.laps,diff:NET.diff,bots:nb,grid,players:NET.players,lightsOut:lo};
  mpSendAll(m);NET.racing=true;
- startRace(t,{laps:NET.laps,diff:NET.diff,grid,lightsOut:lo,mp:true,players:NET.players,kind:'mp',trackId:t.id});
+ startRace(t,{laps:NET.laps,diff:NET.diff,bots:nb,grid,lightsOut:lo,mp:true,players:NET.players,kind:'mp',trackId:t.id});
 }
 function netState(id,s){if(!cars.length||!Array.isArray(s))return;const c=cars.find(x=>x.id===id&&x.remote);if(!c)return;c.tg={dd:+s[0]||0,x:clamp(+s[1]||0,-3,3),speed:clamp(+s[2]||0,0,MAX*1.2),at:performance.now()/1000};if(s[3]&&!c.fin){c.fin=true;c.finT=+s[4]||race.elapsed}}
 function netFollow(c,dt){const g=c.tg;if(!g)return;const pred=g.dd+g.speed*Math.min(1,performance.now()/1000-g.at);const d=pred-c.dd;if(Math.abs(d)>SEG*40)c.dd=pred;else c.dd+=d*Math.min(1,dt*5);c.x+=(g.x-c.x)*Math.min(1,dt*8);c.speed=g.speed}
@@ -786,15 +802,16 @@ function netTick(){
 function renderMp(){
  const el=$('#mpBody');if(!el)return;
  const note=framed?'<p class="mute">Multiplayer needs the version on your own website (for example your GitHub Pages link). Inside the Claude app the connection is blocked.</p>':'';
- const plist=()=>`<h3>Drivers (${NET.players.length}/4)</h3><div class="row">${NET.players.map(p=>`<span class="chip" style="padding:6px 12px"><span class="dot" style="background:${esc(p.d.body)}"></span>${esc(p.d.name)}${p.id===NET.me?' (you)':''}</span>`).join('')}</div><p class="mute">Computer drivers fill the other ${8-NET.players.length} places.</p>`;
+ const plist=()=>`<h3>Drivers (${NET.players.length}/4)</h3><div class="row">${NET.players.map(p=>`<span class="chip" style="padding:6px 12px"><span class="dot" style="background:${esc(p.d.body)}"></span>${esc(p.d.name)}${p.id===NET.me?' (you)':''}</span>`).join('')}</div><p class="mute">${(()=>{const b=NET.host?clamp(NET.bots,0,8-NET.players.length):(NET.lobbyBots??0);return b?b+' computer driver'+(b>1?'s':'')+' will join the race.':'No computer drivers: just you and your friends!'})()}</p>`;
  if(!NET.peer){
   el.innerHTML=`${note}<p>Race up to 3 friends, each on their own phone or computer. One person hosts and gets a 4-letter code. Everyone else joins with it.</p><div class="row"><button class="go" id="mpH">Host a race</button></div><h3>Join a friend</h3><div class="row"><input type="text" id="mpCode" maxlength="4" placeholder="Code" style="width:140px;text-transform:uppercase;font:800 24px 'Barlow Condensed',sans-serif;letter-spacing:.15em"><button id="mpJ">Join</button></div><p class="mute" id="mpStatus">${esc(NET.status)}</p>`;
   $('#mpH').onclick=mpHost;$('#mpJ').onclick=()=>mpJoin($('#mpCode').value);$('#mpCode').onkeydown=e=>{if(e.key==='Enter')mpJoin(e.target.value)};return;
  }
  if(NET.host&&NET.code){
-  el.innerHTML=`<p class="mute" style="margin:0">Your room code</p><div class="big" style="font-size:64px;letter-spacing:.12em;color:var(--yel)">${esc(NET.code)}</div>${plist()}<h3>Track</h3><div class="cards" id="mpTracks"></div><div class="grid2"><div><label>Laps</label><div class="row" id="mpLaps"></div></div><div><label>Computer drivers</label><div class="row" id="mpDiff"></div></div></div><div class="row" style="margin-top:14px"><button class="go" id="mpGo">Start race</button><button class="ghost" id="mpLeave">Close room</button></div><p class="mute" id="mpStatus">${esc(NET.status)}</p>`;
+  el.innerHTML=`<p class="mute" style="margin:0">Your room code</p><div class="big" style="font-size:64px;letter-spacing:.12em;color:var(--yel)">${esc(NET.code)}</div>${plist()}<h3>Track</h3><div class="cards" id="mpTracks"></div><div class="grid2"><div><label>Laps</label><div class="row" id="mpLaps"></div></div><div><label>Computer drivers</label><div class="row" id="mpBots"></div></div></div><label>How fast are the computer drivers?</label><div class="row" id="mpDiff"></div><div class="row" style="margin-top:14px"><button class="go" id="mpGo">Start race</button><button class="ghost" id="mpLeave">Close room</button></div><p class="mute" id="mpStatus">${esc(NET.status)}</p>`;
   trackCards(NET.track,$('#mpTracks'),id=>{NET.track=id;mpLobby()});
   pills($('#mpLaps'),[[1,'1'],[2,'2'],[3,'3'],[5,'5']],NET.laps,v=>{NET.laps=+v;mpLobby()});
+  const mb=8-NET.players.length;pills($('#mpBots'),Array.from({length:mb+1},(_,i)=>[i,i===0?'None':String(i)]),clamp(NET.bots,0,mb),v=>{NET.bots=+v;mpLobby()});
   pills($('#mpDiff'),DIFFS.map((d,i)=>[i,d.n]),NET.diff,v=>{NET.diff=+v;renderMp()});
   $('#mpGo').onclick=mpStart;$('#mpLeave').onclick=()=>{mpReset();NET.status='';renderMp()};NET.racing=false;return;
  }
