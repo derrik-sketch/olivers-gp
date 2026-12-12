@@ -3,6 +3,9 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <title>Oliver's Grand Prix</title>
 <meta name="claude:search" content="A browser racing game with open-wheel race cars seen from behind in a pseudo-3D road view. Design your own car's colours and livery in the garage, build your own race tracks from corners and hills, and race seven computer drivers across a points championship. Steer with the keyboard, on-screen buttons or by tilting a phone. Retro arcade racer in the style of classic scaling-road racing games.">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Oliver GP"><meta name="theme-color" content="#0b0d17">
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><link rel="icon" href="icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Racing+Sans+One&family=Barlow+Condensed:wght@500;700;800&family=Barlow:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
@@ -110,6 +113,7 @@ td.n{text-align:right;font-variant-numeric:tabular-nums}
   <button id="mBuild">Track builder<span>Make your own circuits</span></button>
   <button id="mSet">Controls and settings<span id="mSetSub">Keyboard, buttons or tilt steering</span></button>
  </div>
+ <div class="panel" id="a2hs" style="display:none;max-width:460px;padding:12px 14px"><b>Play fullscreen on iPhone:</b> tap the Share button <svg width="16" height="18" viewBox="0 0 16 18" style="vertical-align:-3px" aria-hidden="true"><path d="M8 1v11M4 5l4-4 4 4M2 9v8h12V9" fill="none" stroke="#fff" stroke-width="1.8"/></svg> then <b>Add to Home Screen</b>. Open the game from its new icon and turn the phone sideways. <button class="sm ghost" id="a2hsX" style="margin-left:6px">Got it</button></div>
  <div class="savenote" id="saveNote">Keyboard: arrow keys or WASD. Space to brake, P to pause.</div>
 </div></section>
 
@@ -672,6 +676,18 @@ function setTouchUI(){
  $('#tBrk').classList.toggle('on',on);$('#tGas').classList.toggle('on',on&&!S.set.autoGas);
 }
 
+/* ---------- fullscreen ---------- */
+const isIOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const standalone=navigator.standalone||matchMedia('(display-mode: standalone),(display-mode: fullscreen)').matches;
+let framed=false;try{framed=window.top!==window}catch(e){framed=true}
+function goFull(){
+ if(!usingTouch||standalone)return;
+ try{const el=document.documentElement,fs=el.requestFullscreen||el.webkitRequestFullscreen;if(fs&&!document.fullscreenElement&&!document.webkitFullscreenElement){const pr=fs.call(el,{navigationUI:'hide'});if(pr&&pr.then)pr.then(()=>{try{screen.orientation.lock('landscape').catch(()=>{})}catch(e){}}).catch(()=>{})}}catch(e){}
+}
+{let seen=false;try{seen=localStorage.getItem('olivergp-a2hs')==='1'}catch(e){}
+ if(isIOS&&!standalone&&!framed&&!seen)$('#a2hs').style.display='block';
+ $('#a2hsX').onclick=()=>{$('#a2hs').style.display='none';try{localStorage.setItem('olivergp-a2hs','1')}catch(e){}}}
+
 /* ---------- audio ---------- */
 let AC=null,eng=null,master=null,noiseBuf=null,silentEl=null;
 function silentWav(){const n=800,b=new ArrayBuffer(44+n),v=new DataView(b);const w=(o,t)=>{for(let i=0;i<t.length;i++)v.setUint8(o+i,t.charCodeAt(i))};w(0,'RIFF');v.setUint32(4,36+n,true);w(8,'WAVE');w(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,8000,true);v.setUint32(28,8000,true);v.setUint16(32,1,true);v.setUint16(34,8,true);w(36,'data');v.setUint32(40,n,true);for(let i=0;i<n;i++)v.setUint8(44+i,128);return URL.createObjectURL(new Blob([b],{type:'audio/wav'}))}
@@ -723,7 +739,7 @@ function show(id){for(const s of SCR)$('#'+s).classList.toggle('on',s===id);$('#
 let paused=false;
 function startDemo(){mode='demo';paused=false;const id=S.champ?S.champ.tracks[S.champ.round]:'b0';setupRace(trackById(id)||BUILTIN[0],{laps:99,diff:1});for(const c of cars)c.speed=MAX*.7;cars[0].top=.93;show('home');refreshHome()}
 async function startRace(track,opts){
- audioOn();
+ audioOn();goFull();
  mode='race';paused=false;setupRace(track,opts);
  tilt.on=false;
  show(null);
@@ -905,7 +921,7 @@ makeSprites();
 (document.fonts&&document.fonts.ready||Promise.resolve()).then(()=>{makeSprites();for(const c of cars)c.img=carImage(c.d)});
 startDemo();
 requestAnimationFrame(frame);
-window.__gp={get TRlen(){return TR.len},get S(){return S},get cars(){return cars},get race(){return race},get mode(){return mode},startRace,BUILTIN};
+window.__gp={drawCar,get TRlen(){return TR.len},get S(){return S},get cars(){return cars},get race(){return race},get mode(){return mode},startRace,BUILTIN};
 }
 </script>
 </body></html>
