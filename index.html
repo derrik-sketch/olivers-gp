@@ -104,7 +104,7 @@ td.n{text-align:right;font-variant-numeric:tabular-nums}
 </style></head><body>
 <canvas id="c"></canvas>
 
-<section id="home" class="scr on"><div class="in">
+<section id="home" class="scr on"><button id="hmute" aria-label="Music and sound on or off" style="position:fixed;top:max(12px,env(safe-area-inset-top));right:max(12px,env(safe-area-inset-right));width:48px;height:48px;padding:0;font-size:22px;background:rgba(8,10,20,.62);z-index:2"></button><div class="in">
  <div class="logo">Oliver's<br>Grand Prix<small>Build it. Paint it. Race it.</small></div>
  <div class="menu">
   <button class="go" id="mChamp">Championship<span id="mChampSub">Race seven rivals for the trophy</span></button>
@@ -676,6 +676,37 @@ function setTouchUI(){
  $('#tBrk').classList.toggle('on',on);$('#tGas').classList.toggle('on',on&&!S.set.autoGas);
 }
 
+/* ---------- menu music (original chiptune) ---------- */
+const BPM=152,E8=60/BPM/2;
+const CHORDS=[[45,[57,60,64]],[41,[57,60,65]],[48,[55,60,64]],[43,[55,59,62]],[45,[57,60,64]],[41,[57,60,65]],[43,[55,59,62]],[40,[56,59,64]]];
+const MELODY=[[76,2],[81,2],[79,1],[76,1],[74,1],[76,1],[72,3],[74,1],[76,2],[77,2],[79,2],[76,1],[72,1],[79,2],[81,2],[83,4],[81,1],[79,1],[74,2],
+ [76,1],[76,1],[81,2],[84,2],[83,1],[81,1],[81,3],[79,1],[77,2],[81,2],[79,2],[83,2],[86,2],[83,2],[80,4],[83,2],[88,2]];
+const MELMAP={};{let t=0;for(const[n,d]of MELODY){MELMAP[t]=[n,d];t+=d}}
+const MUS={want:false,next:0,step:0,g:null};
+const mtof=m=>440*2**((m-69)/12);
+function tone(type,m,t,d,v){const o=AC.createOscillator(),g=AC.createGain();o.type=type;o.frequency.value=mtof(m);g.gain.setValueAtTime(v,t);g.gain.setValueAtTime(v,t+d*.7);g.gain.exponentialRampToValueAtTime(.0005,t+d);o.connect(g);g.connect(MUS.g);o.start(t);o.stop(t+d+.02)}
+function hit(t,d,freq,v,type='highpass'){const s=AC.createBufferSource();s.buffer=noiseBuf;const f=AC.createBiquadFilter();f.type=type;f.frequency.value=freq;const g=AC.createGain();g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.0005,t+d);s.connect(f);f.connect(g);g.connect(MUS.g);s.start(t,Math.random()*.5);s.stop(t+d+.02)}
+function kick(t){const o=AC.createOscillator(),g=AC.createGain();o.frequency.setValueAtTime(150,t);o.frequency.exponentialRampToValueAtTime(40,t+.12);g.gain.setValueAtTime(.35,t);g.gain.exponentialRampToValueAtTime(.001,t+.15);o.connect(g);g.connect(MUS.g);o.start(t);o.stop(t+.16)}
+function musicStep(st,t){
+ const pass=Math.floor(st/64),i=st%64,bar=Math.floor(i/8),pos=i%8,[root,ch]=CHORDS[bar];
+ tone('square',root+(pos%2?12:0),t,E8*.9,.05);
+ for(let k=0;k<2;k++)tone('triangle',ch[(i*2+k)%3]+12,t+k*E8/2,E8/2*.9,pass?.07:.05);
+ if(pos===0||pos===4||(pass&&(pos===2||pos===6)&&bar%2))kick(t);
+ if(pos===2||pos===6)hit(t,.12,1200,.18,'bandpass');
+ if(pass||bar>=4)hit(t+E8/2,.04,7000,.07);
+ const m=MELMAP[i];if(m){tone('square',m[0],t,E8*m[1]*.95,.055);if(pass)tone('triangle',m[0]-12,t,E8*m[1]*.95,.08)}
+}
+function musicTick(){
+ if(!AC||!noiseBuf)return;
+ const play=MUS.want&&S.set.sound&&!document.hidden&&AC.state==='running';
+ if(!MUS.g){MUS.g=AC.createGain();MUS.g.gain.value=0;MUS.g.connect(master)}
+ const t=AC.currentTime;
+ if(!play){if(MUS.on){MUS.on=false;MUS.g.gain.cancelScheduledValues(t);MUS.g.gain.setTargetAtTime(0,t,.15)}return}
+ if(!MUS.on){MUS.on=true;MUS.step=0;MUS.next=t+.1;MUS.g.gain.cancelScheduledValues(t);MUS.g.gain.setTargetAtTime(.7,t,.1)}
+ while(MUS.next<t+.25){musicStep(MUS.step,MUS.next);MUS.next+=E8;MUS.step=(MUS.step+1)%128}
+}
+setInterval(musicTick,50);
+
 /* ---------- fullscreen ---------- */
 const isIOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 const standalone=navigator.standalone||matchMedia('(display-mode: standalone),(display-mode: fullscreen)').matches;
@@ -737,9 +768,9 @@ function sfx(k){
 const SCR=['home','quick','champ','garage','builder','settings','pause','results'];
 function show(id){for(const s of SCR)$('#'+s).classList.toggle('on',s===id);$('#hud').classList.toggle('on',mode==='race');setTouchUI()}
 let paused=false;
-function startDemo(){mode='demo';paused=false;const id=S.champ?S.champ.tracks[S.champ.round]:'b0';setupRace(trackById(id)||BUILTIN[0],{laps:99,diff:1});for(const c of cars)c.speed=MAX*.7;cars[0].top=.93;show('home');refreshHome()}
+function startDemo(){mode='demo';MUS.want=true;paused=false;const id=S.champ?S.champ.tracks[S.champ.round]:'b0';setupRace(trackById(id)||BUILTIN[0],{laps:99,diff:1});for(const c of cars)c.speed=MAX*.7;cars[0].top=.93;show('home');refreshHome()}
 async function startRace(track,opts){
- audioOn();goFull();
+ MUS.want=false;musicTick();audioOn();goFull();
  mode='race';paused=false;setupRace(track,opts);
  tilt.on=false;
  show(null);
@@ -748,8 +779,8 @@ async function startRace(track,opts){
 }
 function togglePause(){if(mode!=='race')return;paused=!paused;show(paused?'pause':null)}
 $('#bpause').onclick=togglePause;
-function muteIcon(){$('#bmute').textContent=S.set.sound?'🔊':'🔇'}muteIcon();
-$('#bmute').onclick=()=>{S.set.sound=!S.set.sound;save();if(S.set.sound)audioOn();muteIcon()};
+function muteIcon(){$('#bmute').textContent=$('#hmute').textContent=S.set.sound?'🔊':'🔇'}muteIcon();
+$('#bmute').onclick=$('#hmute').onclick=()=>{S.set.sound=!S.set.sound;save();if(S.set.sound)audioOn();muteIcon()};
 $('#pRes').onclick=togglePause;
 $('#pCal').onclick=()=>{calibrate();msg('Tilt centred. Hold the phone the way you like to drive.',2.5)};
 $('#pRestart').onclick=()=>{paused=false;startRace(trackById(race.opts.trackId)||BUILTIN[0],race.opts)};
